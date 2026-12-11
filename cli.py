@@ -25,12 +25,17 @@ from batch_analyzer import (
 from gc_skew_analyzer import (
     calculate_sliding_gc_skew,
 )
+from crispr_engine import (
+    CAS_SYSTEMS,
+    align_sgrna_targets,
+    scan_crispr_targets,
+)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="GeneWeaver CLI - Analyze DNA sequences, compute stats, and compare sequence variants.",
-        epilog="Example: python cli.py -s ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG",
+        description="GeneWeaver CLI - GPU-Accelerated CRISPR Alignment Engine & Bioinformatics Suite.",
+        epilog="Example: python cli.py -s ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG --crispr",
     )
 
     group = parser.add_mutually_exclusive_group(required=True)
@@ -80,6 +85,27 @@ def main():
         "--skew",
         action="store_true",
         help="Calculate sliding-window GC skew and predict replication origin (oriC).",
+    )
+    parser.add_argument(
+        "--crispr",
+        action="store_true",
+        help="Scan DNA for CRISPR PAM targets or align an sgRNA (--guide) with off-target scoring.",
+    )
+    parser.add_argument(
+        "--guide",
+        help="sgRNA guide sequence (DNA/RNA) to align against the target sequence.",
+    )
+    parser.add_argument(
+        "--cas",
+        choices=list(CAS_SYSTEMS.keys()),
+        default="SpCas9",
+        help="CRISPR-Cas system to use (default: SpCas9).",
+    )
+    parser.add_argument(
+        "--max-mm",
+        type=int,
+        default=4,
+        help="Maximum mismatches allowed during CRISPR sgRNA alignment (default: 4).",
     )
 
     args = parser.parse_args()
@@ -161,6 +187,53 @@ def main():
                 print("=" * 60)
             return
 
+        if args.crispr or args.guide:
+            if args.guide:
+                c_data = align_sgrna_targets(
+                    raw_sequence,
+                    args.guide,
+                    cas_system=args.cas,
+                    max_mismatches=args.max_mm,
+                )
+                if args.json:
+                    print(json.dumps(c_data, indent=2))
+                else:
+                    print("=" * 72)
+                    print(f"GENEWEAVER CRISPR sgRNA ALIGNMENT ({c_data['cas_system']} | PAM: {c_data['pam_pattern']})")
+                    print("=" * 72)
+                    print(f"Backend        : {c_data['acceleration']['device']} ({c_data['acceleration']['backend']})")
+                    print(f"Guide (5'->3') : {c_data['guide_dna']} ({c_data['guide_length']} nt)")
+                    print(f"Hits Found     : {c_data['total_hits']} (On-Target: {c_data['on_target_hits']}, Off-Target: {c_data['off_target_hits']})")
+                    print(f"Elapsed        : {c_data['execution_ms']} ms")
+                    print("-" * 72)
+                    for hit in c_data["alignments"]:
+                        mm_str = ",".join(str(p) for p in hit["mismatch_positions"]) or "None"
+                        print(
+                            f"  [{hit['strand']}] {hit['start']}-{hit['end']} (cut@{hit['cut_site']}) | "
+                            f"PAM:{hit['pam']} | MM:{hit['mismatches']} ({mm_str}) | "
+                            f"Score:{hit['specificity_score']} | {hit['risk_level']}"
+                        )
+                        print(f"      {hit['match_string']} -> {hit['target_dna']}")
+                    print("=" * 72)
+            else:
+                s_data = scan_crispr_targets(raw_sequence, cas_system=args.cas)
+                if args.json:
+                    print(json.dumps(s_data, indent=2))
+                else:
+                    print("=" * 72)
+                    print(f"GENEWEAVER CRISPR PAM TARGET SCAN ({s_data['cas_system']} | PAM: {s_data['pam_pattern']})")
+                    print("=" * 72)
+                    print(f"Backend        : {s_data['acceleration']['device']} ({s_data['acceleration']['backend']})")
+                    print(f"Targets Found  : {s_data['total_targets']} | Elapsed: {s_data['execution_ms']} ms")
+                    print("-" * 72)
+                    for idx, t in enumerate(s_data["targets"], 1):
+                        print(
+                            f"  #{idx:<2} [{t['strand']}] {t['start']}-{t['end']} (cut@{t['cut_site']}) | "
+                            f"PAM:{t['pam']} | GC:{t['gc_content']}% | Score:{t['efficiency_score']} | {t['protospacer']}"
+                        )
+                    print("=" * 72)
+            return
+
         if args.skew:
             skew_data = calculate_sliding_gc_skew(raw_sequence)
             if args.json:
@@ -214,6 +287,53 @@ def main():
             print(f"Reverse Primer (5' -> 3'): {rev['sequence']}")
             print(f"  Length: {rev['length']} bp | GC: {rev['gc_content']}% | Tm: {rev['melting_temperature']} °C | GC Clamp: {rev['has_gc_clamp']} ({rev['quality']})")
             print("=" * 60)
+            return
+
+        if args.crispr or args.guide:
+            if args.guide:
+                c_data = align_sgrna_targets(
+                    raw_sequence,
+                    args.guide,
+                    cas_system=args.cas,
+                    max_mismatches=args.max_mm,
+                )
+                if args.json:
+                    print(json.dumps(c_data, indent=2))
+                else:
+                    print("=" * 72)
+                    print(f"GENEWEAVER CRISPR sgRNA ALIGNMENT ({c_data['cas_system']} | PAM: {c_data['pam_pattern']})")
+                    print("=" * 72)
+                    print(f"Backend        : {c_data['acceleration']['device']} ({c_data['acceleration']['backend']})")
+                    print(f"Guide (5'->3') : {c_data['guide_dna']} ({c_data['guide_length']} nt)")
+                    print(f"Hits Found     : {c_data['total_hits']} (On-Target: {c_data['on_target_hits']}, Off-Target: {c_data['off_target_hits']})")
+                    print(f"Elapsed        : {c_data['execution_ms']} ms")
+                    print("-" * 72)
+                    for hit in c_data["alignments"]:
+                        mm_str = ",".join(str(p) for p in hit["mismatch_positions"]) or "None"
+                        print(
+                            f"  [{hit['strand']}] {hit['start']}-{hit['end']} (cut@{hit['cut_site']}) | "
+                            f"PAM:{hit['pam']} | MM:{hit['mismatches']} ({mm_str}) | "
+                            f"Score:{hit['specificity_score']} | {hit['risk_level']}"
+                        )
+                        print(f"      {hit['match_string']} -> {hit['target_dna']}")
+                    print("=" * 72)
+            else:
+                s_data = scan_crispr_targets(raw_sequence, cas_system=args.cas)
+                if args.json:
+                    print(json.dumps(s_data, indent=2))
+                else:
+                    print("=" * 72)
+                    print(f"GENEWEAVER CRISPR PAM TARGET SCAN ({s_data['cas_system']} | PAM: {s_data['pam_pattern']})")
+                    print("=" * 72)
+                    print(f"Backend        : {s_data['acceleration']['device']} ({s_data['acceleration']['backend']})")
+                    print(f"Targets Found  : {s_data['total_targets']} | Elapsed: {s_data['execution_ms']} ms")
+                    print("-" * 72)
+                    for idx, t in enumerate(s_data["targets"], 1):
+                        print(
+                            f"  #{idx:<2} [{t['strand']}] {t['start']}-{t['end']} (cut@{t['cut_site']}) | "
+                            f"PAM:{t['pam']} | GC:{t['gc_content']}% | Score:{t['efficiency_score']} | {t['protospacer']}"
+                        )
+                    print("=" * 72)
             return
 
         if args.skew:

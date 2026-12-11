@@ -22,6 +22,12 @@ from primers import (
 from batch_analyzer import (
     analyze_batch_fasta,
 )
+from crispr_engine import (
+    CAS_SYSTEMS,
+    align_sgrna_targets,
+    get_acceleration_status,
+    scan_crispr_targets,
+)
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2 MB upload limit
@@ -31,12 +37,19 @@ app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # 2 MB upload limit
 def home():
     result = None
     cmp_result = None
+    crispr_result = None
+    crispr_mode = "scan"
     error = None
     sequence = ""
     ref_sequence = ""
     query_sequence = ""
+    crispr_sequence = ""
+    crispr_guide = ""
+    cas_system = "SpCas9"
+    max_mismatches = 3
     source_name = ""
     active_tab = "analyze"
+    accel_status = get_acceleration_status()
 
     if request.method == "POST":
         action = request.form.get("action", "analyze")
@@ -54,6 +67,47 @@ def home():
                 error = str(exc)
             except Exception as exc:
                 error = f"Comparison failed: {exc}"
+        elif action == "crispr":
+            crispr_sequence = request.form.get("crispr_sequence", "")
+            crispr_guide = request.form.get("crispr_guide", "").strip()
+            cas_system = request.form.get("cas_system", "SpCas9")
+            try:
+                max_mismatches = int(request.form.get("max_mismatches", 3))
+            except ValueError:
+                max_mismatches = 3
+
+            uploaded = request.files.get("crispr_file")
+            try:
+                if uploaded and uploaded.filename:
+                    source_name = uploaded.filename
+                    content = uploaded.read().decode("utf-8-sig")
+                    records = parse_fasta(content)
+                    if records:
+                        crispr_sequence = records[0]["sequence"]
+                        source_name = f"{uploaded.filename} ({records[0]['header']})"
+
+                if not crispr_sequence:
+                    error = "Please enter a target DNA sequence or upload a FASTA file for CRISPR alignment."
+                elif crispr_guide:
+                    crispr_mode = "align"
+                    crispr_result = align_sgrna_targets(
+                        crispr_sequence,
+                        crispr_guide,
+                        cas_system=cas_system,
+                        max_mismatches=max_mismatches,
+                    )
+                else:
+                    crispr_mode = "scan"
+                    crispr_result = scan_crispr_targets(
+                        crispr_sequence,
+                        cas_system=cas_system,
+                    )
+            except UnicodeDecodeError:
+                error = "The uploaded file must be a valid UTF-8 text or FASTA file."
+            except SequenceError as exc:
+                error = str(exc)
+            except Exception as exc:
+                error = f"CRISPR alignment failed: {exc}"
         else:
             sequence = request.form.get("sequence", "")
             uploaded = request.files.get("fasta_file")
@@ -82,10 +136,18 @@ def home():
         "index.html",
         result=result,
         cmp_result=cmp_result,
+        crispr_result=crispr_result,
+        crispr_mode=crispr_mode,
         error=error,
         sequence=sequence,
         ref_sequence=ref_sequence,
         query_sequence=query_sequence,
+        crispr_sequence=crispr_sequence,
+        crispr_guide=crispr_guide,
+        cas_system=cas_system,
+        max_mismatches=max_mismatches,
+        cas_systems=CAS_SYSTEMS,
+        accel_status=accel_status,
         source_name=source_name,
         active_tab=active_tab,
     )
@@ -99,8 +161,9 @@ def api_health():
     """Health check endpoint for monitoring."""
     return jsonify({
         "status": "healthy",
-        "service": "GeneWeaver DNA Analysis API",
-        "version": "2.3.0"
+        "service": "GeneWeaver: GPU-Accelerated CRISPR Alignment Engine",
+        "version": "2.4.0",
+        "acceleration": get_acceleration_status(),
     }), 200
 
 
@@ -251,6 +314,76 @@ def api_batch_analyze():
     try:
         batch_report = analyze_batch_fasta(fasta_text)
         return jsonify({"success": True, "data": batch_report}), 200
+    except SequenceError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 422
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Internal error: {exc}"}), 500
+
+
+@app.route("/api/crispr/status", methods=["GET"])
+def api_crispr_status():
+    """Return active CRISPR alignment acceleration backend and supported Cas systems."""
+    return jsonify({
+        "success": True,
+        "acceleration": get_acceleration_status(),
+        "cas_systems": CAS_SYSTEMS,
+    }), 200
+
+
+@app.route("/api/crispr/scan", methods=["POST"])
+def api_crispr_scan():
+    """
+    Scan DNA for CRISPR PAM targets and rank sgRNA candidates.
+    Accepts JSON: {"sequence": "...", "cas_system": "SpCas9"}
+    """
+    if not request.is_json:
+        return jsonify({"success": False, "error": "Content-Type must be application/json"}), 400
+
+    payload = request.get_json(silent=True) or {}
+    raw_seq = payload.get("sequence", "")
+    cas_sys = payload.get("cas_system", "SpCas9")
+
+    if not raw_seq:
+        return jsonify({"success": False, "error": "Missing 'sequence' field."}), 400
+
+    try:
+        report = scan_crispr_targets(raw_seq, cas_system=cas_sys)
+        return jsonify({"success": True, "data": report}), 200
+    except SequenceError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 422
+    except Exception as exc:
+        return jsonify({"success": False, "error": f"Internal error: {exc}"}), 500
+
+
+@app.route("/api/crispr/align", methods=["POST"])
+def api_crispr_align():
+    """
+    Align an sgRNA guide sequence against target DNA for on-target & off-target sites.
+    Accepts JSON: {"sequence": "...", "guide": "...", "cas_system": "SpCas9", "max_mismatches": 4}
+    """
+    if not request.is_json:
+        return jsonify({"success": False, "error": "Content-Type must be application/json"}), 400
+
+    payload = request.get_json(silent=True) or {}
+    raw_seq = payload.get("sequence", "")
+    guide = payload.get("guide", "")
+    cas_sys = payload.get("cas_system", "SpCas9")
+    try:
+        max_mm = int(payload.get("max_mismatches", 4))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "'max_mismatches' must be an integer."}), 400
+
+    if not raw_seq or not guide:
+        return jsonify({"success": False, "error": "Both 'sequence' and 'guide' fields are required."}), 400
+
+    try:
+        report = align_sgrna_targets(
+            raw_seq,
+            guide,
+            cas_system=cas_sys,
+            max_mismatches=max_mm,
+        )
+        return jsonify({"success": True, "data": report}), 200
     except SequenceError as exc:
         return jsonify({"success": False, "error": str(exc)}), 422
     except Exception as exc:
