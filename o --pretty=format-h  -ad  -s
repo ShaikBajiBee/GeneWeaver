@@ -1,0 +1,14 @@
+7031b19 | 2026-12-11 20:03:55 +0530 | Improve DNA sequence validation
+8a36b90 | 2026-11-23 17:35:05 +0530 | Add Codon Adaptation Index (CAI) and expression optimization module
+d11e94b | 2026-11-22 14:00:48 +0530 | Add GitHub Actions CI/CD pipeline for automated testing and linting
+53a26e1 | 2026-11-21 06:14:14 +0530 | Add Docker containerization, compose stack, and deployment configs
+374d7b0 | 2026-11-20 03:29:34 +0530 | Add automated REST API integration test suite covering all endpoints
+28de5c3 | 2026-11-19 08:08:02 +0530 | Add sliding-window GC skew analyzer, origin prediction, and SVG generator
+6578b4f | 2026-11-18 03:44:42 +0530 | Add files via upload
+ce9a4da | 2026-11-17 05:20:17 +0530 | Add multi-FASTA batch comparative analyzer and genetic distance matrix
+ceecee6 | 2026-11-16 06:01:10 +0530 | Add PCR primer design module, Tm analysis, and reverse-translation API
+b2ceef7 | 2026-11-15 09:42:27 +0530 | Add interactive web tabs for sequence comparison and SNP table
+03b8f7c | 2026-11-14 19:06:55 +0530 | Add pairwise sequence comparison, SNP variant detection, and Ts/Tv ratio
+32f8b85 | 2026-11-14 19:01:54 +0530 | Add restriction enzyme digestion engine, simulated agarose gel, and pI calculator
+acfffa0 | 2026-11-14 18:53:33 +0530 | Add ORF detection, molecular weight, REST API, CLI, and unit test suite
+4c11673 | 2026-11-13 14:30:23 +0530 | Build GeneWeaver DNA sequence analysis system
