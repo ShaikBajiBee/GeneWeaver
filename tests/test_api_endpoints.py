@@ -79,6 +79,58 @@ class TestAPIEndpoints(unittest.TestCase):
         self.assertTrue(data["success"])
         self.assertEqual(data["data"]["total_sequences"], 2)
 
+    def test_crispr_status_endpoint(self):
+        res = self.client.get("/api/crispr/status")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertTrue(data["success"])
+        self.assertIn("acceleration", data)
+        self.assertIn("SpCas9", data["cas_systems"])
+
+    def test_crispr_scan_and_align_endpoints(self):
+        dna = "ATGGCCATTGTAATGGGCCGCGG"
+        scan_res = self.client.post(
+            "/api/crispr/scan",
+            json={"sequence": dna, "cas_system": "SpCas9"},
+        )
+        self.assertEqual(scan_res.status_code, 200)
+        scan_data = scan_res.get_json()
+        self.assertTrue(scan_data["success"])
+        self.assertGreaterEqual(scan_data["data"]["total_targets"], 1)
+
+        align_res = self.client.post(
+            "/api/crispr/align",
+            json={
+                "sequence": dna,
+                "guide": "AUGGCCAUUGUAAUGGGCCG",
+                "cas_system": "SpCas9",
+                "max_mismatches": 2,
+            },
+        )
+        self.assertEqual(align_res.status_code, 200)
+        align_data = align_res.get_json()
+        self.assertTrue(align_data["success"])
+        self.assertEqual(align_data["data"]["on_target_hits"], 1)
+
+    def test_crispr_endpoints_validation_errors(self):
+        bad_cas = self.client.post(
+            "/api/crispr/scan",
+            json={"sequence": "ATGGCCATTGTAATGGGCCGCGG", "cas_system": "UnknownCas"},
+        )
+        self.assertEqual(bad_cas.status_code, 422)
+        self.assertFalse(bad_cas.get_json()["success"])
+
+        bad_mm = self.client.post(
+            "/api/crispr/align",
+            json={
+                "sequence": "ATGGCCATTGTAATGGGCCGCGG",
+                "guide": "ATGGCCATTGTAATGGGCCG",
+                "max_mismatches": "abc",
+            },
+        )
+        self.assertEqual(bad_mm.status_code, 400)
+        self.assertFalse(bad_mm.get_json()["success"])
+
 
 if __name__ == "__main__":
     unittest.main()
