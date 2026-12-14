@@ -36,6 +36,9 @@
             <button type="button" class="tab-btn {% if active_tab == 'compare' %}active{% endif %}" onclick="switchTab('compare')">
                 🔍 Variant & Mutation Comparison
             </button>
+            <button type="button" class="tab-btn" onclick="switchTab('crispr')">
+                🧬 CRISPR Alignment Engine
+            </button>
         </div>
 
         {% if error %}
@@ -435,6 +438,79 @@
             {% endif %}
         </div>
 
+        <!-- TAB 3: GPU-Accelerated CRISPR Alignment Engine -->
+        <div id="tab-crispr" style="display: none;">
+            <section class="panel">
+                <div class="panel-header">
+                    <div>
+                        <h2>CRISPR PAM Target Scanner & sgRNA Aligner</h2>
+                        <small id="crispr-backend-badge" class="badge">Backend: checking...</small>
+                    </div>
+                    <button type="button" class="btn-outline" onclick="loadCrisprExample()">Load CRISPR Demo</button>
+                </div>
+                <p class="intro">
+                    Discover PAM-adjacent sgRNA candidates (<code>SpCas9</code>, <code>SaCas9</code>, <code>Cas12a</code>)
+                    or align a guide RNA with bit-parallel / vectorized mismatch counting and seed-weighted specificity scoring.
+                </p>
+
+                <label for="crispr_sequence">Target DNA Sequence (5' → 3')</label>
+                <textarea id="crispr_sequence" rows="3"
+                    placeholder="Paste target DNA sequence containing PAM motifs (e.g., NGG)..."></textarea>
+
+                <div class="preset-selector" style="margin-top: 14px; flex-wrap: wrap; gap: 12px;">
+                    <div>
+                        <label for="crispr_cas">Cas System:</label>
+                        <select id="crispr_cas">
+                            <option value="SpCas9">SpCas9 (5'-NGG-3', 20 nt)</option>
+                            <option value="SaCas9">SaCas9 (5'-NNGRRT-3', 21 nt)</option>
+                            <option value="Cas12a">Cas12a / Cpf1 (5'-TTTV-3', 23 nt)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="crispr_max_mm">Max Mismatches:</label>
+                        <select id="crispr_max_mm">
+                            <option value="0">0 (Exact On-Target)</option>
+                            <option value="2">Up to 2</option>
+                            <option value="3">Up to 3</option>
+                            <option value="4" selected>Up to 4</option>
+                            <option value="5">Up to 5</option>
+                        </select>
+                    </div>
+                </div>
+
+                <label for="crispr_guide" style="margin-top: 14px;">sgRNA Guide Sequence (optional — required for off-target alignment)</label>
+                <textarea id="crispr_guide" rows="2"
+                    placeholder="Paste 12–30 nt DNA or RNA guide (e.g., AUGGCCAUUGUAAUGGGCCG)..."></textarea>
+
+                <div class="actions">
+                    <button type="button" class="btn-primary" onclick="runCrisprScan()">🧬 Scan PAM Targets</button>
+                    <button type="button" class="btn-primary" onclick="runCrisprAlign()">🎯 Align sgRNA & Score Off-Targets</button>
+                    <button type="button" class="btn-secondary" onclick="clearCrispr()">Clear</button>
+                </div>
+            </section>
+
+            <div id="crispr-error" class="alert alert-error" role="alert" style="display: none;"></div>
+
+            <section id="crispr-results" class="results" style="display: none;">
+                <div class="results-heading">
+                    <div>
+                        <p class="eyebrow" id="crispr-report-eyebrow">CRISPR REPORT</p>
+                        <h2 id="crispr-report-title">PAM Scan & Alignment Summary</h2>
+                    </div>
+                </div>
+                <div id="crispr-stats" class="stats-grid"></div>
+                <div class="panel">
+                    <h3 id="crispr-table-heading">Target Hits</h3>
+                    <div class="table-wrap">
+                        <table class="orf-table">
+                            <thead id="crispr-table-head"></thead>
+                            <tbody id="crispr-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+
         <!-- API Reference Section -->
         <section id="api-doc" class="panel api-panel">
             <h3>🔌 Developer REST API</h3>
@@ -447,7 +523,12 @@ curl -X POST http://127.0.0.1:5000/api/analyze \
 # 2. Pairwise sequence alignment & SNP detection
 curl -X POST http://127.0.0.1:5000/api/compare \
   -H "Content-Type: application/json" \
-  -d '{"reference": "ATGGCCATTGTA", "query": "ATGGCCATGGTA"}'</code></pre>
+  -d '{"reference": "ATGGCCATTGTA", "query": "ATGGCCATGGTA"}'
+
+# 3. CRISPR PAM scan & sgRNA alignment
+curl -X POST http://127.0.0.1:5000/api/crispr/align \
+  -H "Content-Type: application/json" \
+  -d '{"sequence": "ATGGCCATTGTAATGGGCCGCGG", "guide": "AUGGCCAUUGUAAUGGGCCG", "cas_system": "SpCas9"}'</code></pre>
         </section>
     </main>
 
@@ -467,9 +548,143 @@ curl -X POST http://127.0.0.1:5000/api/compare \
         function switchTab(tab) {
             document.getElementById("tab-analyze").style.display = tab === 'analyze' ? 'block' : 'none';
             document.getElementById("tab-compare").style.display = tab === 'compare' ? 'block' : 'none';
+            document.getElementById("tab-crispr").style.display = tab === 'crispr' ? 'block' : 'none';
             const buttons = document.querySelectorAll(".tab-btn");
             buttons[0].classList.toggle("active", tab === 'analyze');
             buttons[1].classList.toggle("active", tab === 'compare');
+            buttons[2].classList.toggle("active", tab === 'crispr');
+            if (tab === 'crispr') {
+                fetchCrisprStatus();
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function loadCrisprExample() {
+            document.getElementById("crispr_sequence").value =
+                "ATGGCCATTGTAATGGGCCGCGGACCATGGCCACTGTAATGGGCCGCGGTTTATGGCCATTGTCATGGGCCACGG";
+            document.getElementById("crispr_guide").value = "AUGGCCAUUGUAAUGGGCCG";
+            document.getElementById("crispr_cas").value = "SpCas9";
+            document.getElementById("crispr_max_mm").value = "4";
+        }
+
+        function clearCrispr() {
+            document.getElementById("crispr_sequence").value = "";
+            document.getElementById("crispr_guide").value = "";
+            document.getElementById("crispr-error").style.display = "none";
+            document.getElementById("crispr-results").style.display = "none";
+        }
+
+        async function fetchCrisprStatus() {
+            const badge = document.getElementById("crispr-backend-badge");
+            try {
+                const res = await fetch("/api/crispr/status");
+                const json = await res.json();
+                if (json.success && json.acceleration) {
+                    badge.textContent = "Backend: " + json.acceleration.device + " (" + json.acceleration.backend + ")";
+                }
+            } catch (_err) {
+                badge.textContent = "Backend: unavailable";
+            }
+        }
+
+        function showCrisprError(msg) {
+            const box = document.getElementById("crispr-error");
+            box.textContent = "Error: " + msg;
+            box.style.display = "block";
+            document.getElementById("crispr-results").style.display = "none";
+        }
+
+        function renderCrisprStats(cards) {
+            document.getElementById("crispr-stats").innerHTML = cards.map(c =>
+                `<article class="stat-card"><span>${escapeHtml(c.label)}</span><strong>${escapeHtml(c.value)}</strong><small>${escapeHtml(c.sub)}</small></article>`
+            ).join("");
+        }
+
+        async function runCrisprScan() {
+            const sequence = document.getElementById("crispr_sequence").value.trim();
+            const cas_system = document.getElementById("crispr_cas").value;
+            document.getElementById("crispr-error").style.display = "none";
+
+            try {
+                const res = await fetch("/api/crispr/scan", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ sequence, cas_system })
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    return showCrisprError(json.error || "CRISPR scan failed.");
+                }
+                const d = json.data;
+                document.getElementById("crispr-report-eyebrow").textContent = "CRISPR PAM SCAN";
+                document.getElementById("crispr-report-title").textContent = `${d.cas_system} Targets (PAM: ${d.pam_pattern})`;
+                document.getElementById("crispr-table-heading").textContent = "Ranked Candidate sgRNAs";
+                renderCrisprStats([
+                    { label: "Total Targets", value: d.total_targets, sub: `${d.sequence_length} bp scanned` },
+                    { label: "Guide Length", value: `${d.guide_length} nt`, sub: d.cas_description },
+                    { label: "Top Efficiency", value: d.targets.length ? d.targets[0].efficiency_score : "—", sub: "0–100 heuristic score" },
+                    { label: "Latency", value: `${d.execution_ms} ms`, sub: d.acceleration.backend }
+                ]);
+                document.getElementById("crispr-table-head").innerHTML =
+                    "<tr><th>Strand</th><th>Position</th><th>Cut Site</th><th>PAM</th><th>Protospacer (5'→3')</th><th>sgRNA</th><th>GC%</th><th>Efficiency</th></tr>";
+                document.getElementById("crispr-table-body").innerHTML = d.targets.length
+                    ? d.targets.map(t =>
+                        `<tr><td><span class="cut-badge">${escapeHtml(t.strand)}</span></td><td>${t.start}–${t.end}</td><td>${t.cut_site} bp</td><td><code>${escapeHtml(t.pam)}</code></td><td><code>${escapeHtml(t.protospacer)}</code></td><td><code>${escapeHtml(t.sgrna)}</code></td><td>${t.gc_content}%</td><td><span class="fragment-pill pill-blue">${t.efficiency_score}</span></td></tr>`
+                    ).join("")
+                    : `<tr><td colspan="8">No ${escapeHtml(d.pam_pattern)} PAM sites found in sequence.</td></tr>`;
+                document.getElementById("crispr-results").style.display = "block";
+            } catch (err) {
+                showCrisprError(err.message || "Request failed.");
+            }
+        }
+
+        async function runCrisprAlign() {
+            const sequence = document.getElementById("crispr_sequence").value.trim();
+            const guide = document.getElementById("crispr_guide").value.trim();
+            const cas_system = document.getElementById("crispr_cas").value;
+            const max_mismatches = parseInt(document.getElementById("crispr_max_mm").value, 10);
+            document.getElementById("crispr-error").style.display = "none";
+
+            try {
+                const res = await fetch("/api/crispr/align", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ sequence, guide, cas_system, max_mismatches })
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    return showCrisprError(json.error || "CRISPR alignment failed.");
+                }
+                const d = json.data;
+                document.getElementById("crispr-report-eyebrow").textContent = "CRISPR sgRNA ALIGNMENT";
+                document.getElementById("crispr-report-title").textContent = `${d.cas_system} On-Target & Off-Target Hits`;
+                document.getElementById("crispr-table-heading").textContent = `Alignments for Guide: ${d.guide_dna}`;
+                renderCrisprStats([
+                    { label: "Total Hits", value: d.total_hits, sub: `${d.candidates_scanned} PAM sites scanned` },
+                    { label: "On-Target", value: d.on_target_hits, sub: "0 mismatches" },
+                    { label: "Off-Target", value: d.off_target_hits, sub: `≤ ${d.max_mismatches} mismatches` },
+                    { label: "Latency", value: `${d.execution_ms} ms`, sub: d.acceleration.backend }
+                ]);
+                document.getElementById("crispr-table-head").innerHTML =
+                    "<tr><th>Strand</th><th>Position</th><th>Cut Site</th><th>PAM</th><th>Target & Match</th><th>Mismatches</th><th>Specificity</th><th>Classification</th></tr>";
+                document.getElementById("crispr-table-body").innerHTML = d.alignments.length
+                    ? d.alignments.map(a => {
+                        const pill = a.mismatches === 0 ? "pill-green" : (a.mismatches <= 2 ? "pill-red" : "pill-blue");
+                        return `<tr><td><span class="cut-badge">${escapeHtml(a.strand)}</span></td><td>${a.start}–${a.end}</td><td>${a.cut_site} bp</td><td><code>${escapeHtml(a.pam)}</code></td><td><code>${escapeHtml(a.target_dna)}</code><br><code>${escapeHtml(a.match_string)}</code></td><td>${a.mismatches}</td><td><strong>${a.specificity_score}</strong></td><td><span class="fragment-pill ${pill}">${escapeHtml(a.risk_level)}</span></td></tr>`;
+                    }).join("")
+                    : `<tr><td colspan="8">No alignments found within ${d.max_mismatches} mismatches.</td></tr>`;
+                document.getElementById("crispr-results").style.display = "block";
+            } catch (err) {
+                showCrisprError(err.message || "Request failed.");
+            }
         }
 
         function loadPreset(key) {
