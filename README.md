@@ -1,124 +1,139 @@
-# GeneWeaver – DNA Sequence Analysis & Bioinformatics Workbench
+# GeneWeaver — GPU-Accelerated CRISPR Alignment Engine
 
-GeneWeaver is a modular Python web application and command-line bioinformatics suite designed to analyze, validate, and explore DNA sequences.
-
----
-
-## 🚀 Key Features
-
-- **Sequence Validation**: Strict IUPAC base verification (`A`, `T`, `G`, `C`) with whitespace normalization.
-- **Biochemical Properties**:
-  - Nucleotide composition counts and percentage ratios.
-  - GC / AT content percentages.
-  - **GC Skew** calculation: $(G - C) / (G + C)$ across the sequence.
-  - **Melting Temperature ($T_m$)**: Wallace empirical rule for short oligos and salt-adjusted formula for extended sequences.
-  - **Molecular Weight ($M_w$)**: ssDNA and dsDNA mass calculation in g/mol.
-  - **Protein Isoelectric Point ($pI$) & Net Charge**: Bisection search for zero-net-charge pH and charge estimation at physiological pH 7.4.
-- **Restriction Endonuclease Digestion & Gel Simulation**:
-  - Recognition site scanning for standard cloning enzymes (`EcoRI`, `BamHI`, `HindIII`, `NotI`, `PstI`, `SmaI`, `XhoI`, `TaqI`, `HaeIII`, `AluI`).
-  - Cut coordinates and digestion fragment length calculation.
-  - **In Silico Agarose Gel Electrophoresis**: Visual lane simulation comparing sample digestion bands against a 1 kb DNA ladder.
-- **Pairwise Alignment & SNP Variant Detection**:
-  - Detects point mutations between query/mutant and reference sequences.
-  - Transition vs. Transversion classification with genomic $T_s / T_v$ quality ratio.
-  - Functional impact prediction: Synonymous (Silent), Missense, and Nonsense (Stop gained).
-- **PCR Primer Design & Reverse-Translation**:
-  - Automated flanking forward and reverse PCR primer design with $T_m$ compatibility checking.
-  - Reverse-translation of peptide sequences into consensus degenerate DNA using IUPAC ambiguity codes.
-- **Multi-FASTA Batch Analysis & Genetic Distance Matrix**:
-  - High-throughput comparative analysis across multi-sequence FASTA files.
-  - Pairwise $N \times N$ genetic distance matrix (Hamming distance and percent identity).
-  - Automated detection of closest homologous pairs and most divergent outliers.
-- **Sliding-Window GC Skew & Replication Origin (oriC) Prediction**:
-  - Local GC skew $(G - C)/(G + C)$ calculated across sliding windows.
-  - Cumulative GC skew analysis locating replication origin ($oriC$) at minimum inflection and terminus ($ter$) at peak.
-  - Standalone inline SVG line plot generation (`generate_skew_svg`).
-- **Dual Interfaces & REST API**:
-  - Interactive **Flask Web Application** with tabbed navigation.
-  - Scriptable **CLI Tool** (`cli.py`).
-  - Programmatic **REST API** (`/api/analyze`, `/api/compare`, `/api/primers`, `/api/reverse-translate`, `/api/batch-analyze`, `/api/health`).
+**GeneWeaver** is a modular Python bioinformatics workbench, Flask web application, REST API, and CLI built for **CRISPR PAM target scanning, sgRNA off-target alignment, and comprehensive DNA/FASTA sequence analysis**.
 
 ---
 
-## 📁 Project Structure
+## Key Features
+
+- **GPU-Accelerated CRISPR Alignment Engine (`crispr_engine.py`)**:
+  - Multi-backend execution: automatically selects **CuPy CUDA GPU** (`cupy-gpu`) when available, **NumPy vectorized CPU** (`numpy-cpu`), or a zero-dependency **2-Bit Bit-Parallel CPU Engine** (`bitparallel-cpu`) using packed 2-bit XOR mismatch counting.
+  - Supports **SpCas9** (`5'-NGG-3'`, 20 nt), **SaCas9** (`5'-NNGRRT-3'`, 21 nt), and **Cas12a / Cpf1** (`5'-TTTV-3'`, 23 nt) across both `+` and `-` strands.
+  - Heuristic on-target sgRNA efficiency scoring (GC balance, poly-T termination penalty, PAM-proximal seed preference) and CFD-inspired seed-weighted off-target specificity scoring (`On-Target`, `High/Moderate/Low Risk Off-Target`).
+- **DNA Sequence Validation & Biochemical Properties (`analyzer.py`)**:
+  - Strict base validation (`A`, `T`, `G`, `C`), nucleotide composition, GC/AT percentages, and global GC skew `(G - C) / (G + C)`.
+  - Melting temperature ($T_m$), ssDNA/dsDNA molecular weight, ORF detection across forward reading frames, and protein isoelectric point ($pI$) / net charge at pH 7.4.
+- **Restriction Endonuclease Digestion & Gel Simulation (`analyzer.py`)**:
+  - Scans recognition sites (`EcoRI`, `BamHI`, `HindIII`, `NotI`, `PstI`, `SmaI`, `XhoI`, `TaqI`, `HaeIII`, `AluI`), cut coordinates, fragment lengths, and renders an in silico agarose gel lane vs. a 1 kb ladder.
+- **Pairwise Alignment & SNP Variant Calling (`analyzer.py`)**:
+  - Detects point mutations, Transition/Transversion ($T_s/T_v$) ratio, and functional impact (`Synonymous`, `Missense`, `Nonsense`).
+- **PCR Primer Design & Reverse-Translation (`primers.py`)**:
+  - Flanking forward/reverse primer generation with $T_m$ compatibility checks and peptide-to-degenerate-DNA reverse translation.
+- **Multi-FASTA Batch Analysis & Genetic Distance Matrix (`batch_analyzer.py`)**:
+  - Batch sequence metrics, pairwise Hamming distance / percent identity matrix, and closest/most-divergent pair identification.
+- **Sliding-Window GC Skew & Origin Prediction (`gc_skew_analyzer.py`)**:
+  - Sliding-window and cumulative GC skew calculation, $oriC$/$ter$ coordinate prediction, and inline SVG plot generation.
+- **Codon Adaptation Index (`cai_analyzer.py`)**:
+  - *E. coli* reference codon usage evaluation, geometric-mean CAI score, rare codon detection, and expression level classification.
+
+---
+
+## Project Structure
 
 ```text
 GeneWeaver/
-├── app.py                  # Flask web server, REST API & download routes
-├── analyzer.py             # Core bioinformatics analysis algorithms & calculations
-├── batch_analyzer.py       # Multi-FASTA comparative metrics & distance matrix
-├── gc_skew_analyzer.py     # Sliding-window GC skew & replication origin prediction
-├── primers.py              # PCR primer design & reverse-translation engine
-├── cli.py                  # Command-line interface with argparse
-├── requirements.txt        # Python dependency manifest
-├── README.md               # Project documentation
-├── sample.fasta            # Sample single-record FASTA
-├── sample_multi.fasta      # Sample multi-record comparative FASTA
-├── tests/
-│   ├── test_analyzer.py        # Core algorithm unit tests (20 tests)
-│   ├── test_primers.py         # Primer design & reverse-translation unit tests (5 tests)
-│   ├── test_batch_analyzer.py  # Batch analysis & distance matrix unit tests (5 tests)
-│   └── test_gc_skew.py         # Sliding GC skew & origin prediction tests (3 tests)
+├── app.py                        # Flask web server, REST API & export routes
+├── crispr_engine.py              # CRISPR PAM scanner & 2-bit/NumPy/CuPy sgRNA aligner
+├── analyzer.py                   # Core DNA analysis, ORFs, digestion & SNP comparison
+├── batch_analyzer.py             # Multi-FASTA comparative metrics & distance matrix
+├── cai_analyzer.py               # Codon Adaptation Index (CAI) analyzer
+├── gc_skew_analyzer.py           # Sliding-window GC skew & oriC prediction
+├── primers.py                    # PCR primer design & reverse-translation engine
+├── cli.py                        # Command-line interface (argparse)
+├── requirements.txt              # Python dependencies
+├── Dockerfile                    # Container build with test verification
+├── docker-compose.yml            # Production compose stack with healthcheck
+├── .github/workflows/            # GitHub Actions CI pipeline
+├── sample.fasta                  # Sample single-record FASTA
+├── sample_multi.fasta            # Sample multi-record comparative FASTA
 ├── templates/
-│   └── index.html          # Interactive Jinja2 template with gel simulator & tabs
-└── static/
-    └── style.css           # Modern responsive stylesheet
+│   └── index.html                # Tabbed web UI (Analysis, Comparison, CRISPR Engine)
+├── static/
+│   └── style.css                 # Responsive stylesheet
+└── tests/
+    ├── test_analyzer.py          # Core analyzer unit tests (20 tests)
+    ├── test_api_endpoints.py     # REST API integration tests (10 tests)
+    ├── test_batch_analyzer.py    # Batch & distance matrix tests (5 tests)
+    ├── test_cai.py               # CAI unit tests (3 tests)
+    ├── test_crispr_engine.py     # CRISPR scan, alignment & scoring tests (7 tests)
+    ├── test_gc_skew.py           # Sliding GC skew & SVG tests (3 tests)
+    └── test_primers.py           # Primer & reverse-translation tests (5 tests)
 ```
 
 ---
 
-## 🛠️ Setup & Execution
+## Setup & Execution
 
-### 1. Environment Setup (Windows PowerShell)
+### 1. Local Setup (Windows PowerShell)
 
 ```powershell
-cd d:\GeneWeaver
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-### 2. Run the Web Application
-
-```powershell
 python app.py
 ```
-Open your browser at: **`http://127.0.0.1:5000`**
+
+Open **`http://127.0.0.1:5000`** in your browser.
+*(Optional acceleration: install `numpy` for vectorized CPU alignment or `cupy` for CUDA GPU execution; otherwise GeneWeaver automatically runs on the built-in 2-bit bit-parallel CPU engine.)*
+
+### 2. Docker Execution
+
+```powershell
+docker compose up --build
+```
 
 ---
 
-## 💻 Command Line Interface (CLI)
+## Command-Line Interface (`cli.py`)
 
 ```powershell
-# 1. Analyze single sequence
+# 1. Analyze a DNA sequence
 python cli.py -s ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG
 
-# 2. Compare sequence against reference (SNP variant detection)
+# 2. Scan for CRISPR PAM targets (SpCas9, SaCas9, or Cas12a)
+python cli.py -s ATGGCCATTGTAATGGGCCGCGG --crispr --cas SpCas9
+
+# 3. Align an sgRNA guide with off-target mismatch scoring
+python cli.py -s ATGGCCATTGTAATGGGCCGCGG --guide AUGGCCAUUGUAAUGGGCCG --max-mm 4 --json
+
+# 4. Compare query vs. reference for SNPs
 python cli.py -s ATGGCCATTGTA --compare ATGGCCATGGTA
 
-# 3. Flanking PCR primer design
+# 5. Design flanking PCR primers / restriction sites / GC skew
 python cli.py -f sample.fasta --primers
-
-# 4. Restriction enzyme digestion profile
 python cli.py -f sample.fasta --enzymes
-
-# 5. Multi-FASTA batch analysis & genetic distance matrix
-python cli.py -f sample_multi.fasta --batch
-
-# 6. Sliding-window GC skew & replication origin (oriC) prediction
 python cli.py -f sample.fasta --skew
+
+# 6. Multi-FASTA batch analysis & genetic distance matrix
+python cli.py -f sample_multi.fasta --batch
 ```
 
 ---
 
-## 🧪 Running Unit Tests
+## REST API Endpoints
 
-Run the complete test suite (33/33 tests passing):
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Service health check |
+| `GET` | `/api/crispr/status` | Active CRISPR acceleration backend & Cas system specs |
+| `POST` | `/api/crispr/scan` | Scan sequence for PAM targets and rank candidate sgRNAs |
+| `POST` | `/api/crispr/align` | Align an sgRNA guide (`DNA`/`RNA`) and score off-target risk |
+| `POST` | `/api/analyze` | Full single-sequence biochemical, ORF, and digestion report |
+| `POST` | `/api/compare` | Pairwise reference vs. query SNP variant detection |
+| `POST` | `/api/primers` | Flanking PCR primer design |
+| `POST` | `/api/reverse-translate` | Peptide to degenerate IUPAC DNA consensus |
+| `POST` | `/api/batch-analyze` | Multi-FASTA metrics and pairwise genetic distance matrix |
+
+---
+
+## Running Automated Tests
+
+Run the complete test suite (**53/53 tests passing** across 7 test suites):
 
 ```powershell
-python -m unittest discover tests
+python -m unittest discover tests -v
 ```
 
 ---
 
-## 📜 Disclaimer
-This software is developed as an educational demonstration project for computational learning, academic research simulations, and bioinformatics training.
+## Disclaimer
+Developed as an internship project (`ITS/PY/1469`) for computational learning, bioinformatics simulation, and Python software engineering workflows.
