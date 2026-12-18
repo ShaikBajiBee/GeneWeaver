@@ -148,3 +148,7 @@ The testing framework verifies DNA sequence validation, sequence analysis, batch
 The project uses Python unittest-based testing, Docker configuration, and GitHub Actions CI to improve reliability, maintainability, and deployment readiness.
 
 These testing and automation practices help ensure that new features work correctly and existing functionality remains stable.
+
+## Project Maintenance and Future Improvements
+
+GeneWeaver is continuously improved through testing, documentation, and code quality updates. Future enhancements include better sequence analysis, improved error handling, additional genomic data support, and optimized performance. Regular maintenance helps keep the application reliable and easy to use.
