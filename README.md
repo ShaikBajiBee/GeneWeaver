@@ -137,3 +137,14 @@ python -m unittest discover tests -v
 
 ## Disclaimer
 Developed as an internship project (`ITS/PY/1469`) for computational learning, bioinformatics simulation, and Python software engineering workflows.
+
+
+## Project Testing and Quality Assurance
+
+GeneWeaver includes automated testing to validate its bioinformatics analysis modules, REST API endpoints, and command-line tools.
+
+The testing framework verifies DNA sequence validation, sequence analysis, batch processing, PCR primer design, GC skew analysis, Codon Adaptation Index calculations, and CLI functionality.
+
+The project uses Python unittest-based testing, Docker configuration, and GitHub Actions CI to improve reliability, maintainability, and deployment readiness.
+
+These testing and automation practices help ensure that new features work correctly and existing functionality remains stable.
